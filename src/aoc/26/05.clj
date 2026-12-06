@@ -1,6 +1,7 @@
 (ns aoc.26.05
   (:require
    [aoc.lib.io :refer [get-puzzle-input]]
+   [aoc.lib.queue :refer [queue]]
    [clojure.string :as str]
    [clojure.test :refer [deftest is run-tests testing]]))
 
@@ -17,20 +18,50 @@
       "bksp" (fn [s] (let [s' (subs s 0 (dec (count s)))] (if (empty? s') "0" s')))
       (throw (ex-info (str "unsupported button " label) {:label label})))))
 
-(defn- dfs [edge-fns v height]
-  (when-not (zero? height)
-    (->> ((apply juxt edge-fns) v)
-         (mapcat (fn [u] (cons u (dfs edge-fns u (dec height))))))))
+(defn- dfs
+  "Given a function `edge-fn` that maps to each vertex its neighbours, a
+  maximum `depth` and a vertex `v` to start from, perform a depth first
+  search on the graph. Return a seq of all encountered vertices (excluding
+  the starting `v`) that may contain vertices multiple times if the graph
+  contains cycles."
+  [edge-fn depth v]
+  (when-not (zero? depth)
+    (->> (edge-fn v)
+         (mapcat (fn [u]
+                   (cons u (lazy-seq (dfs edge-fn (dec depth) u))))))))
 
 (defn part-1 [input]
-  (let [button-fns (map parse-button (str/split input #" "))]
-    (->> (dfs button-fns "0" 3)
-         (into #{"0"})
+  (let [button-fns (map parse-button (str/split input #" "))
+        edge-fn (apply juxt button-fns)]
+    (->> (dfs edge-fn 3 "0")
+         (into #{"0"}) ; dfs omits the start vertex, add it here
+         (map parse-long)
+         (apply +))))
+
+(defn- bfs
+  "Given a function `edge-fn` that maps to each vertex its neighbours and
+  a vertex `v` to start from, perform a breadth first search on the graph.
+  Return a set of all visited nodes including `v`."
+  [edge-fn v]
+  (loop [Q (queue [v]), visited #{}]
+    (let [u (peek Q), Q' (pop Q)]
+      (if u
+        (recur (apply conj Q' (->> (edge-fn u) (filter (complement visited))))
+               (conj visited u))
+        visited))))
+
+(defn part-2 [input]
+  (let [button-fns (map parse-button (str/split input #" "))
+        next-values (apply juxt button-fns)
+        valid? (fn [numstr] (< (count numstr) 5))
+        edge-fn (fn [v] (->> (next-values v) (filter valid?)))]
+    (->> (bfs edge-fn "0")
          (map parse-long)
          (apply +))))
 
 (let [input (str/trim (get-puzzle-input 26 5))]
-  (println "Part 1: " (time (part-1 input))))
+  (println "Part 1: " (time (part-1 input)))
+  (println "Part 2: " (time (part-2 input))))
 
 ; Tests
 ; -----
@@ -63,6 +94,13 @@
       (is (= "2" (bksp "26")))
       (is (= "0" (bksp "2"))))))
 
-(deftest test-part-1 (is (= 4268 (part-1 "[9] [*9] [/2] [1->9] [oct] [bksp]"))))
+(deftest test-part-1
+  (is (= 4268 (part-1 "[9] [*9] [/2] [1->9] [oct] [bksp]"))))
+
+(deftest test-bfs
+  (is (= #{:a :b :c} (bfs {:a [:b], :b [:a :c]} :a))))
+
+(deftest test-part-2
+  (is (= 35332647 (part-2 "[9] [*9] [/2] [1->9] [oct] [bksp]"))))
 
 (run-tests)
